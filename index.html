@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <link rel="stylesheet" href="css/leaflet.css">
+        <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+        <link rel="stylesheet" href="css/qgis2web.css">
+        <link rel="stylesheet" href="css/fontawesome-all.min.css">
+        <link rel="stylesheet" href="css/leaflet.photon.css">
+        <link rel="stylesheet" href="css/leaflet-measure.css">
+        <style>
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        </style>
+        <title></title>
+    </head>
+    <body>
+        <div id="map">
+        </div>
+        <script src="js/qgis2web_expressions.js"></script>
+        <script src="js/leaflet.js"></script>
+        <script src="js/L.Control.Layers.Tree.min.js"></script>
+        <script src="js/leaflet-svg-shape-markers.min.js"></script>
+        <script src="js/leaflet.rotatedMarker.js"></script>
+        <script src="js/leaflet.pattern.js"></script>
+        <script src="js/leaflet-hash.js"></script>
+        <script src="js/Autolinker.min.js"></script>
+        <script src="js/rbush.min.js"></script>
+        <script src="js/labelgun.min.js"></script>
+        <script src="js/labels.js"></script>
+        <script src="js/leaflet.wms.js"></script>
+        <script src="js/leaflet.photon.js"></script>
+        <script src="js/leaflet-measure.js"></script>
+        <script src="js/proj4.js"></script>
+        <script src="js/proj4leaflet.js"></script>
+        <script src="data/contenidorsproposta_1.js"></script>
+        <script src="data/areesproposta_2.js"></script>
+        <script>
+        var crs = new L.Proj.CRS('EPSG:25831', '+proj=utm +zone=31 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs', {
+            resolutions: [2800, 1400, 700, 350, 175, 84, 42, 21, 11.2, 5.6, 2.8, 1.4, 0.7, 0.35, 0.14, 0.07],
+        });
+        var map = L.map('map', {
+            crs: crs,
+            continuousWorld: false,
+            worldCopyJump: false, 
+            zoomControl:false, maxZoom:20, minZoom:1
+        }).fitBounds([[41.56591962665914,2.2294941308611254],[41.62285564393461,2.315655417398701]]);
+        var hash = new L.Hash(map);
+        map.attributionControl.setPrefix('<a href="https://github.com/tomchadwin/qgis2web" target="_blank">qgis2web</a> &middot; <a href="https://leafletjs.com" title="A JS library for interactive maps">Leaflet</a> &middot; <a href="https://qgis.org">QGIS</a>');
+        var autolinker = new Autolinker({truncate: {length: 30, location: 'smart'}});
+        // remove popup's row if "visible-with-data"
+        function removeEmptyRowsFromPopupContent(content, feature) {
+         var tempDiv = document.createElement('div');
+         tempDiv.innerHTML = content;
+         var rows = tempDiv.querySelectorAll('tr');
+         for (var i = 0; i < rows.length; i++) {
+             var td = rows[i].querySelector('td.visible-with-data');
+             var key = td ? td.id : '';
+             if (td && td.classList.contains('visible-with-data') && feature.properties[key] == null) {
+                 rows[i].parentNode.removeChild(rows[i]);
+             }
+         }
+         return tempDiv.innerHTML;
+        }
+        // modify popup if contains media
+        function addClassToPopupIfMedia(content, popup) {
+            var tempDiv = document.createElement('div');
+            tempDiv.innerHTML = content;
+            var imgTd = tempDiv.querySelector('td img');
+            if (imgTd) {
+                var src = imgTd.getAttribute('src');
+                if (/\.(jpg|jpeg|png|gif|bmp|webp|avif)$/i.test(src)) {
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp3|wav|ogg|aac)$/i.test(src)) {
+                    var audio = document.createElement('audio');
+                    audio.controls = true;
+                    audio.src = src;
+                    imgTd.parentNode.replaceChild(audio, imgTd);
+                    popup._contentNode.classList.add('media');
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else if (/\.(mp4|webm|ogg|mov)$/i.test(src)) {
+                    var video = document.createElement('video');
+                    video.controls = true;
+                    video.src = src;
+                    video.style.width = "400px";
+                    video.style.height = "300px";
+                    video.style.maxHeight = "60vh";
+                    video.style.maxWidth = "60vw";
+                    imgTd.parentNode.replaceChild(video, imgTd);
+                    popup._contentNode.classList.add('media');
+                    // Aggiorna il popup quando il video carica i metadati
+                    video.addEventListener('loadedmetadata', function() {
+                        popup.update();
+                    });
+                    setTimeout(function() {
+                        popup.setContent(tempDiv.innerHTML);
+                        popup.update();
+                    }, 10);
+                } else {
+                    popup._contentNode.classList.remove('media');
+                }
+            } else {
+                popup._contentNode.classList.remove('media');
+            }
+        }
+        var zoomControl = L.control.zoom({
+            position: 'topleft'
+        }).addTo(map);
+        var measureControl = new L.Control.Measure({
+            position: 'topleft',
+            primaryLengthUnit: 'meters',
+            secondaryLengthUnit: 'kilometers',
+            primaryAreaUnit: 'sqmeters',
+            secondaryAreaUnit: 'hectares'
+        });
+        measureControl.addTo(map);
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].innerHTML = '';
+        document.getElementsByClassName('leaflet-control-measure-toggle')[0].className += ' fas fa-ruler';
+        var bounds_group = new L.featureGroup([]);
+        function setBounds() {
+            map.setMaxBounds(map.getBounds());
+            map.setMinZoom(map.getZoom());
+        }
+        map.createPane('pane_BASEGRIS_0');
+        map.getPane('pane_BASEGRIS_0').style.zIndex = 400;
+        var layer_BASEGRIS_0 = L.WMS.layer("http://gis.granollers.cat/emap/ogc.aspx?prjid=mapgris1", "BASEGRIS", {
+            pane: 'pane_BASEGRIS_0',
+            format: 'image/png',
+            uppercase: true,
+            transparent: true,
+            continuousWorld : true,
+            tiled: true,
+            info_format: 'text/html',
+            opacity: 1,
+            identify: false,
+            attribution: '',
+        });
+        map.addLayer(layer_BASEGRIS_0);
+        function pop_contenidorsproposta_1(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['OBJECTID'] !== null ? autolinker.link(String(feature.properties['OBJECTID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['CODIANTIC'] !== null ? autolinker.link(String(feature.properties['CODIANTIC']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['CODIMAW'] !== null ? autolinker.link(String(feature.properties['CODIMAW']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">TIPUS</th>\
+                        <td>' + (feature.properties['TIPUS'] !== null ? autolinker.link(String(feature.properties['TIPUS']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['CARREGA'] !== null ? autolinker.link(String(feature.properties['CARREGA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">AREA</th>\
+                        <td>' + (feature.properties['AREA'] !== null ? autolinker.link(String(feature.properties['AREA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['BARRI'] !== null ? autolinker.link(String(feature.properties['BARRI']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['VOLUM'] !== null ? autolinker.link(String(feature.properties['VOLUM']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['CENTRADOR'] !== null ? autolinker.link(String(feature.properties['CENTRADOR']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NETEJAINT'] !== null ? autolinker.link(String(feature.properties['NETEJAINT']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['NETEJAEXT'] !== null ? autolinker.link(String(feature.properties['NETEJAEXT']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['INCIDENCIE'] !== null ? autolinker.link(String(feature.properties['INCIDENCIE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['GlobalID'] !== null ? autolinker.link(String(feature.properties['GlobalID']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['CreationDa'] !== null ? autolinker.link(String(feature.properties['CreationDa']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Creator'] !== null ? autolinker.link(String(feature.properties['Creator']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['EditDate'] !== null ? autolinker.link(String(feature.properties['EditDate']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['Editor'] !== null ? autolinker.link(String(feature.properties['Editor']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <td colspan="2">' + (feature.properties['ESETVOLUM'] !== null ? autolinker.link(String(feature.properties['ESETVOLUM']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+
+        function style_contenidorsproposta_1_0(feature) {
+            switch(String(feature.properties['TIPUS'])) {
+                case 'Envasos':
+                    return {
+                pane: 'pane_contenidorsproposta_1',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(242,253,40,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(247,244,63,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Orgànica':
+                    return {
+                pane: 'pane_contenidorsproposta_1',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(161,93,75,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(182,107,64,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Paper':
+                    return {
+                pane: 'pane_contenidorsproposta_1',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(50,87,128,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(72,123,182,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Resta':
+                    return {
+                pane: 'pane_contenidorsproposta_1',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(123,125,128,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(182,181,178,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Roba':
+                    return {
+                pane: 'pane_contenidorsproposta_1',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(128,17,25,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(219,30,42,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Vidre':
+                    return {
+                pane: 'pane_contenidorsproposta_1',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(61,128,53,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(84,176,74,1.0)',
+                interactive: true,
+            }
+                    break;
+                case 'Vidre VACRI':
+                    return {
+                pane: 'pane_contenidorsproposta_1',
+                radius: 6.0,
+                opacity: 1,
+                color: 'rgba(61,128,53,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(84,176,74,1.0)',
+                interactive: true,
+            }
+                    break;
+                default:
+                    return {
+                pane: 'pane_contenidorsproposta_1',
+                radius: 4.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(101,217,126,1.0)',
+                interactive: true,
+            }
+                    break;
+            }
+        }
+        map.createPane('pane_contenidorsproposta_1');
+        map.getPane('pane_contenidorsproposta_1').style.zIndex = 401;
+        map.getPane('pane_contenidorsproposta_1').style['mix-blend-mode'] = 'normal';
+        var layer_contenidorsproposta_1 = new L.geoJson(json_contenidorsproposta_1, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_contenidorsproposta_1',
+            layerName: 'layer_contenidorsproposta_1',
+            pane: 'pane_contenidorsproposta_1',
+            onEachFeature: pop_contenidorsproposta_1,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.circleMarker(latlng, style_contenidorsproposta_1_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_contenidorsproposta_1);
+        map.addLayer(layer_contenidorsproposta_1);
+        function pop_areesproposta_2(feature, layer) {
+            var popupContent = '<table>\
+                    <tr>\
+                        <th scope="row">CODI</th>\
+                        <td>' + (feature.properties['CODI'] !== null ? autolinker.link(String(feature.properties['CODI']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">BARRI</th>\
+                        <td>' + (feature.properties['BARRI'] !== null ? autolinker.link(String(feature.properties['BARRI']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">ENVASOS</th>\
+                        <td>' + (feature.properties['ENVASOS'] !== null ? autolinker.link(String(feature.properties['ENVASOS']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">PAPER</th>\
+                        <td>' + (feature.properties['PAPER'] !== null ? autolinker.link(String(feature.properties['PAPER']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">VIDRE</th>\
+                        <td>' + (feature.properties['VIDRE'] !== null ? autolinker.link(String(feature.properties['VIDRE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">ORGANICA</th>\
+                        <td>' + (feature.properties['ORGANICA'] !== null ? autolinker.link(String(feature.properties['ORGANICA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">RESTA</th>\
+                        <td>' + (feature.properties['RESTA'] !== null ? autolinker.link(String(feature.properties['RESTA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">ROBA</th>\
+                        <td>' + (feature.properties['ROBA'] !== null ? autolinker.link(String(feature.properties['ROBA']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                    <tr>\
+                        <th scope="row">FASE</th>\
+                        <td>' + (feature.properties['FASE'] !== null ? autolinker.link(String(feature.properties['FASE']).replace(/'/g, '\'').toLocaleString()) : '') + '</td>\
+                    </tr>\
+                </table>';
+            var content = removeEmptyRowsFromPopupContent(popupContent, feature);
+			layer.on('popupopen', function(e) {
+				addClassToPopupIfMedia(content, e.popup);
+			});
+			layer.bindPopup(content, { maxHeight: 400 });
+        }
+        function style_areesproposta_2_0(feature) {
+            var context = {
+                feature: feature,
+                variables: {}
+            };
+            // Start of if blocks and style check logic
+            if (exp_areesproposta_2rule0_eval_expression(context)) {
+                  return {
+                pane: 'pane_areesproposta_2',
+                shape: 'diamond',
+                radius: 8.0,
+                opacity: 1,
+                color: 'rgba(61,128,53,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 2.0,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(84,176,74,1.0)',
+                interactive: true,
+            };
+                }
+                else if (exp_areesproposta_2rule1_eval_expression(context)) {
+                  return {
+                pane: 'pane_areesproposta_2',
+                shape: 'diamond',
+                radius: 8.0,
+                opacity: 1,
+                color: 'rgba(35,35,35,1.0)',
+                dashArray: '',
+                lineCap: 'butt',
+                lineJoin: 'miter',
+                weight: 1,
+                fill: true,
+                fillOpacity: 1,
+                fillColor: 'rgba(221,81,18,1.0)',
+                interactive: true,
+            };
+                }
+            else {
+                return {fill: false, stroke: false};
+            }
+        }
+        map.createPane('pane_areesproposta_2');
+        map.getPane('pane_areesproposta_2').style.zIndex = 402;
+        map.getPane('pane_areesproposta_2').style['mix-blend-mode'] = 'normal';
+        var layer_areesproposta_2 = new L.geoJson(json_areesproposta_2, {
+            attribution: '',
+            interactive: true,
+            dataVar: 'json_areesproposta_2',
+            layerName: 'layer_areesproposta_2',
+            pane: 'pane_areesproposta_2',
+            onEachFeature: pop_areesproposta_2,
+            pointToLayer: function (feature, latlng) {
+                var context = {
+                    feature: feature,
+                    variables: {}
+                };
+                return L.shapeMarker(latlng, style_areesproposta_2_0(feature));
+            },
+        });
+        bounds_group.addLayer(layer_areesproposta_2);
+        map.addLayer(layer_areesproposta_2);
+        var overlaysTree = [
+        {label: '<b>Propostes</b>',  selectAllCheckbox: true, children: [
+            {label: 'areesproposta<br /><table><tr><td style="text-align: center;"><img src="legend/areesproposta_2_0.png" /></td><td></td></tr><tr><td style="text-align: center;"><img src="legend/areesproposta_2_1.png" /></td><td></td></tr></table>', layer: layer_areesproposta_2},
+            {label: 'contenidorsproposta<br /><table><tr><td style="text-align: center;"><img src="legend/contenidorsproposta_1_Envasos0.png" /></td><td>Envasos</td></tr><tr><td style="text-align: center;"><img src="legend/contenidorsproposta_1_Orgànica1.png" /></td><td>Orgànica</td></tr><tr><td style="text-align: center;"><img src="legend/contenidorsproposta_1_Paper2.png" /></td><td>Paper</td></tr><tr><td style="text-align: center;"><img src="legend/contenidorsproposta_1_Resta3.png" /></td><td>Resta</td></tr><tr><td style="text-align: center;"><img src="legend/contenidorsproposta_1_Roba4.png" /></td><td>Roba</td></tr><tr><td style="text-align: center;"><img src="legend/contenidorsproposta_1_Vidre5.png" /></td><td>Vidre</td></tr><tr><td style="text-align: center;"><img src="legend/contenidorsproposta_1_VidreVACRI6.png" /></td><td>Vidre VACRI</td></tr><tr><td style="text-align: center;"><img src="legend/contenidorsproposta_1_7.png" /></td><td></td></tr></table>', layer: layer_contenidorsproposta_1},]},
+            {label: "BASEGRIS", layer: layer_BASEGRIS_0},]
+        var lay = L.control.layers.tree(null, overlaysTree,{
+            //namedToggle: true,
+            //selectorBack: false,
+            //closedSymbol: '&#8862; &#x1f5c0;',
+            //openedSymbol: '&#8863; &#x1f5c1;',
+            //collapseAll: 'Collapse all',
+            //expandAll: 'Expand all',
+            collapsed: true,
+        });
+        lay.addTo(map);
+        setBounds();
+        var i = 0;
+        layer_areesproposta_2.eachLayer(function(layer) {
+            var context = {
+                feature: layer.feature,
+                variables: {}
+            };
+            layer.bindTooltip((layer.feature.properties['CODI'] !== null?String('<div style="color: #e31a1c; font-size: 10pt; font-family: \'Open Sans\', sans-serif;">' + layer.feature.properties['CODI']) + '</div>':''), {permanent: true, offset: [-0, -16], className: 'css_areesproposta_2'});
+            labels.push(layer);
+            totalMarkers += 1;
+              layer.added = true;
+              addLabel(layer, i);
+              i++;
+        });
+        resetLabels([layer_contenidorsproposta_1,layer_areesproposta_2]);
+        map.on("zoomend", function(){
+            resetLabels([layer_contenidorsproposta_1,layer_areesproposta_2]);
+        });
+        map.on("layeradd", function(){
+            resetLabels([layer_contenidorsproposta_1,layer_areesproposta_2]);
+        });
+        map.on("layerremove", function(){
+            resetLabels([layer_contenidorsproposta_1,layer_areesproposta_2]);
+        });
+        </script>        
+    </body>
+</html>
